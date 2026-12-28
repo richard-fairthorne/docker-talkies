@@ -6,10 +6,11 @@ When ``config.AUTH_TOKEN`` is non-empty, every request must include
 behind something that does auth, but a built-in token is the lower-friction
 option for self-hosters who just want one shared secret).
 
-Exemptions: ``/healthz`` is always reachable so k8s / docker probes keep
-working without leaking the token to every probe loop. ``OPTIONS``
-requests (CORS preflights) are also let through — preflights aren't
-allowed to send the Authorization header.
+Exemptions: ``/healthz`` (liveness) and ``/api/ready`` (readiness) are
+always reachable so k8s / docker probes keep working without leaking the
+token to every probe loop. ``OPTIONS`` requests (CORS preflights) are
+also let through — preflights aren't allowed to send the Authorization
+header.
 
 Implemented as ASGI middleware (not a FastAPI dependency) so it covers
 mounted sub-apps too — specifically the MCP Streamable HTTP transport at
@@ -22,7 +23,7 @@ import hmac
 
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-_EXEMPT_PATHS = frozenset({"/healthz"})
+_EXEMPT_PATHS = frozenset({"/healthz", "/api/ready"})
 _BEARER_PREFIX = "Bearer "
 
 

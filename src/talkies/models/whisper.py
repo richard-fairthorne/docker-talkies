@@ -79,8 +79,30 @@ class WhisperBackend:
         with_timestamps: bool = False,
     ) -> TranscribeResult:
         del target_lang  # source-language transcription only; no translation
-        model = await self.get_model()
+        # Hold the backend lock across the WHOLE operation. unload() (idle
+        # sweeper, sibling eviction, DELETE /api/ps) needs this same lock,
+        # so a model can never be evicted out from under a running
+        # transcription — the "No model replica is available in this
+        # thread" race. The old shape captured the model BEFORE taking the
+        # lock: a sweeper that won the lock in between detached the CTranslate2
+        # replica, and the job then ran against a dead model object.
         async with self._lock:
+            # Revalidate under the lock: if an eviction unloaded the model
+            # between capture and lock acquisition, reload it inline rather
+            # than fail. Never resumes from a captured reference — always
+            # read self._model under the lock.
+            if self._model is None:
+                self._log.info("reloading %s onto %s", self.repo, self._device)
+                self._model = await asyncio.to_thread(self._load_sync)
+                self._log.info("reloaded %s", self.repo)
+            model = self._model
+            # Refresh at start-of-job too: last_used is only set at end by
+            # the legacy path, so a long-running job looks idle the whole
+            # time it runs and the sweeper piles an unload up behind the
+            # lock. With the start-of-job refresh the job's own runtime
+            # counts toward idleness, and the end-of-job refresh below
+            # covers the post-job idle window as before.
+            self._last_used = time.monotonic()
             result = await asyncio.to_thread(
                 self._transcribe_sync,
                 model,

@@ -1,3 +1,10 @@
 FROM psyb0t/talkies@sha256:5df4ff475c8def7c3e4944b243494262939f61e8a9beadc0599bf97c811cbd3a
 
 COPY src/talkies/server.py /app/src/talkies/server.py
+# Lock-scope fix: hold the backend lock across transcribe(), revalidate the
+# model under the lock, refresh last_used at start+end (see #86 — idle-sweeper
+# race detached the CTranslate2 replica mid-job → "No model replica").
+COPY src/talkies/models/whisper.py /app/src/talkies/models/whisper.py
+# /api/ready added to the bearer-token exempt list (readiness probe must not
+# need the token).
+COPY src/talkies/auth.py /app/src/talkies/auth.py

@@ -4,6 +4,7 @@ Endpoints (mirror the speaches surface where possible so the LiteLLM resource
 manager can drive both with the same client code):
 
   GET    /healthz                          unauthenticated liveness
+  GET    /api/ready                        readiness: 200 iff TALKIES_PRELOAD models are loaded
   GET    /v1/models                        list configured model_ids (with modality)
   GET    /v1/audio/voices                  list TTS voices by model
   GET    /api/ps                           list currently loaded model_ids
@@ -308,6 +309,33 @@ app.add_middleware(_MCPSlashRewriteMiddleware)
 @app.get("/healthz")
 def healthz() -> dict[str, Any]:
     return {"ok": True, "device": DEVICE, "models": list(BACKENDS.keys())}
+
+
+@app.get("/api/ready")
+def ready() -> JSONResponse:
+    """Readiness: 200 once every TALKIES_PRELOAD slug is loaded, 503 before.
+
+    Lets the orchestrator hold a pod out of Service rotation until its
+    preloaded model is actually resident (first-boot prefetch + model load
+    can take minutes on cold NFS). Always 200 when TALKIES_PRELOAD is
+    empty — nothing is promised, so nothing can be pending. Slugs not in
+    the registry are skipped: preload logs a warning for them and they can
+    never become resident, so gating on them would pin the pod NotReady
+    forever.
+    """
+    preload = [mid for mid in config.PRELOAD if mid in BACKENDS]
+    waiting = [mid for mid in preload if not BACKENDS[mid].loaded()]
+    if waiting:
+        return JSONResponse(
+            {"ready": False, "waiting_for": waiting},
+            status_code=503,
+        )
+    return JSONResponse(
+        {
+            "ready": True,
+            "models": {mid: BACKENDS[mid].loaded() for mid in preload},
+        }
+    )
 
 
 def _modality_of(model_id: str) -> str:

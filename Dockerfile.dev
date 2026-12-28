@@ -37,4 +37,7 @@ RUN --mount=type=cache,target=/root/.cache/uv \
         fastapi==0.136.1 \
         uvicorn==0.47.0 \
         pydantic==2.13.4 \
-        python-multipart==0.0.20
+        python-multipart==0.0.20 \
+        httpx==0.28.1 \
+        mcp==1.27.1 \
+        numpy==2.2.6
